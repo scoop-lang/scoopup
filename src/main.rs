@@ -1,9 +1,9 @@
 use std::path::Path;
 
 use anyhow::Result;
-use clap::Parser;
-use scoop_install::cli::Cli;
-use scoop_install::store::{Store, home, host};
+use clap::{CommandFactory, Parser};
+use scoopup::cli::Cli;
+use scoopup::store::{Store, home, host};
 
 fn execute() -> Result<i32> {
     let mut args = std::env::args_os();
@@ -11,7 +11,16 @@ fn execute() -> Result<i32> {
     let name = Path::new(&invoked)
         .file_stem()
         .and_then(|name| name.to_str())
-        .unwrap_or("scoop-install");
+        .unwrap_or("scoopup");
+    // Released self-updaters stage the binary as scoop-install and require
+    // this exact response before they will replace themselves.
+    if name == "scoop-install"
+        && args.len() == 1
+        && args.next().is_some_and(|arg| arg == "--version")
+    {
+        print!("{}", Cli::command().name("scoop-install").render_version());
+        return Ok(0);
+    }
     if matches!(name, "scoop" | "sco" | "scoopc")
         || (name.starts_with("scoop-") && !name.starts_with("scoop-install"))
     {
@@ -42,7 +51,7 @@ fn main() {
     match execute() {
         Ok(code) => std::process::exit(code),
         Err(error) => {
-            eprintln!("scoop-install: {error:#}");
+            eprintln!("scoopup: {error:#}");
             std::process::exit(1);
         }
     }

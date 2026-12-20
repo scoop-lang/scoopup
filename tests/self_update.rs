@@ -14,13 +14,13 @@ fn main() {
         .file_stem()
         .unwrap()
         .to_string_lossy();
-    if name.starts_with("scoop-install") {
+    if name.starts_with("scoopup") {
         if args.get(1).is_some_and(|arg| arg == "--version") {
-            println!("scoop-install 99.0.0");
+            println!("scoopup 99.0.0");
             return;
         }
-        eprintln!("Running upgraded scoop-install test fixture");
-        if let Ok(code) = std::env::var("SCOOP_INSTALL_TEST_EXIT") {
+        eprintln!("Running upgraded scoopup test fixture");
+        if let Ok(code) = std::env::var("SCOOPUP_TEST_EXIT") {
             std::process::exit(code.parse().unwrap());
         }
     }

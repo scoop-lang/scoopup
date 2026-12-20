@@ -1,4 +1,4 @@
-# scoop-install 安装与版本管理设计
+# scoopup 安装与版本管理设计
 
 发行清单 schema 3 的选择规则如下。其后各节记录首版及 schema 2 的历史设计。命令及更新规则见[使用说明](../README.md)。
 
@@ -14,29 +14,35 @@ schema 3 用所有宿主和目标引用的归档划分平台资源。其余归�
 
 ## 安装器自身升级
 
-`update` 在原有工具链升级之前检查同一发行服务器的 `installers/latest.toml`。安装器索引使用 schema 1，包含独立的 `version` 和以运行平台 triple 为键的 `installers` 表；每项包含 `path`、`size`、`sha256`。路径固定为 `<version>/scoop-install-<host>`，Windows 增加 `.exe`。安装器不使用工具链的 latest 版本来推断自身版本，也不通过列举 R2 bucket 对象寻找版本。
+`update` 在原有工具链升级之前检查同一发行服务器的 `installers/latest.toml`。安装器索引使用 schema 1，包含独立的 `version` 和以运行平台 triple 为键的 `installers` 表；每项包含 `scoopup_path`、`path`、`size`、`sha256`。新客户端读取 `scoopup_path`，省略时读取 `path`，只接受 `<version>/scoopup-<host>`，Windows 增加 `.exe`。安装器不使用工具链的 latest 版本来推断自身版本，也不通过列举 R2 bucket 对象寻找版本。
 
 按语义版本优先级比较，只有更高版本才替换，不因 build metadata 改变而重装。下载平台取当前程序的实际 OS／架构，独立于 `--host`／`SCOOP_INSTALL_HOST`。索引查找失败或不含当前平台时提示后继续工具链升级；明确的新版本下载、摘要、大小、可执行性或版本检查失败时直接停止，保留当前安装器和工具链。`--no-self-update` 显式跳过检查。
 
 安装器下载复用组件归档的重试、进度和校验逻辑，临时文件位于管理目录的 `tmp/`。验证新程序的 `--version` 后，通过 `self-replace` 处理 Unix 原子替换和 Windows 正在运行的 executable 替换，再启动原路径的新程序，传递原参数及已解析的管理目录、镜像和工具链宿主。Unix 使用 exec 保留退出码和信号行为；Windows 等待子进程并返回其退出码。内部环境标记只让本次继续执行跳过重复检查，在启动工具链或文档子进程时移除。
 
-新版继续执行前同步现有 `bin/scoop-install` 和依赖通知。Unix 的代理软链接自动指向新版；Windows 的硬链接或复制代理需要重新建立，只处理已安装工具链导出的命令，保留用户的其他程序。Windows 暂时仍被旧进程占用的代理文件移动到 `tmp/self-update-obsolete/`，下次升级检查时清理。安装器升级使用管理目录的独立文件锁，重启前释放锁和清理下载临时目录。工具链升级保持原来的目标、组件、默认版本切换和失败处理；两种升级分别提交，工具链失败不回滚已经升级的安装器。
+新版继续执行前同步现有 `bin/scoopup` 和依赖通知。Unix 的代理软链接自动指向新版；Windows 的硬链接或复制代理需要重新建立，只处理已安装工具链导出的命令，保留用户的其他程序。Windows 暂时仍被旧进程占用的代理文件移动到 `tmp/self-update-obsolete/`，下次升级检查时清理。安装器升级使用管理目录的独立文件锁，重启前释放锁和清理下载临时目录。工具链升级保持原来的目标、组件、默认版本切换和失败处理；两种升级分别提交，工具链失败不回滚已经升级的安装器。
 
 release workflow 从四个平台的构建产物生成安装器索引，先上传版本目录下的二进制，再上传 `SHA256SUMS`，最后为稳定版发布 `installers/latest.toml`。可变索引使用 `no-cache`，预发布版不覆盖稳定入口；根目录的工具链索引保持原有发布合同。具体操作见[使用说明](../README.md)。
 
+### 从 scoop-install 迁移
+
+`scoop-install` 0.5.0 至 0.6.1 只接受 `path = "<version>/scoop-install-<host>"`，并会将下载结果暂存为 `scoop-install`，检查 `--version` 输出。发布时为同一份二进制提供两个文件名，共用大小和 SHA-256。以旧文件名执行 `--version` 时沿用旧前缀。新版仍识别旧版重启时传入的 `SCOOP_INSTALL_SELF_UPDATE_EXE`，继续原来的升级请求。
+
+安装器在锁内检查 `bin`。只有已存在 `scoop-install` 且首次写入 `scoopup` 时才提示改名。直接自更新和重新运行安装脚本使用相同的迁移逻辑。Unix 将原代理和旧入口链接到 `scoopup`，只清除旧安装脚本建立的 `commands/scoop-install -> ../bin/scoop-install` 链接。Windows 继续使用硬链接或文件副本。保留工具链内的 `.scoop-install/` 状态与文件清单，不需要重装工具链。
+
 ## 首版设计
 
-日期：2026-11-11。状态：安装、组件操作、更新、代理、项目版本选择、缓存和编辑器接入已实现；平台验证范围与发行产物见 [Scoop 实施记录](https://github.com/scoop-lang/scoop/blob/codex/scoop-install/docs/distribution/IMPLEMENTATION.md)。
+日期：2026-11-11。状态：安装、组件操作、更新、代理、项目版本选择、缓存和编辑器接入已实现；平台验证范围与发行产物见 [Scoop 实施记录](https://github.com/scoop-lang/scoop/blob/main/docs/distribution/IMPLEMENTATION.md)。
 
 ## 1. 已确定的范围
 
-安装程序命名为 **`scoop-install`**，Windows 可执行文件名为 `scoop-install.exe`。源码在独立仓库维护，不放进 Scoop 编译器的 Cargo workspace 或 `tooling/`。
+安装程序命名为 **`scoopup`**，Windows 可执行文件名为 `scoopup.exe`。源码在独立仓库维护，不放进 Scoop 编译器的 Cargo workspace 或 `tooling/`。
 
-公开仓库为 `scoop-lang/scoop-install`。本机检出目录使用 `scoop-install-src`，保留相邻的既有工具链目录。程序和 Cargo package 名称均为 `scoop-install`。
+程序和 Cargo package 名称均为 `scoopup`。
 
 程序负责安装、查询、增删和选择 Scoop 工具链版本及 target，支持按目标追加 GUI 组件。Scoop 仓库负责编译器、系统库、上游依赖的维护构建、组件组装和发布索引；官网仓库提供 shell／PowerShell bootstrap。
 
-源码分为两种全局组件：`sources` 包含 Scoop 自己的 Cone 及胶水，默认安装以支持 LSP 源码导航；`vendor` 包含上游源码及构建补丁，按需安装。包内容和生产侧下载目录的详细合同见 [Scoop 打包设计](https://github.com/scoop-lang/scoop/blob/codex/scoop-install/docs/distribution/PACKAGING-DESIGN.md)。
+源码分为两种全局组件：`sources` 包含 Scoop 自己的 Cone 及胶水，默认安装以支持 LSP 源码导航；`vendor` 包含上游源码及构建补丁，按需安装。包内容和生产侧下载目录的详细合同见 [Scoop 打包设计](https://github.com/scoop-lang/scoop/blob/main/docs/distribution/PACKAGING-DESIGN.md)。
 
 ## 2. 历史发行的版本、宿主、target 与组件
 
@@ -71,12 +77,12 @@ Windows 三个 target 共用一个宿主 bin，宿主 triple 不替代默认 tar
 
 XZ 库静态链接；Windows 的 MSVC C runtime 也静态链接，bootstrap 可直接启动安装器，不要求用户事先安装 Visual C++ Redistributable。
 
-官网 `install.sh` 和 `install.ps1` 只检测宿主、下载相应的 `scoop-install` 并传递参数。安装管理逻辑由同一份 Rust 代码处理。
+官网 `install.sh` 和 `install.ps1` 只检测宿主、下载相应的 `scoopup` 并传递参数。安装管理逻辑由同一份 Rust 代码处理。
 
 ```text
 ~/.scoop/
   bin/
-    scoop-install
+    scoopup
     scoop                 # Windows: sco.exe
     scoopc
     scoop-link
@@ -113,19 +119,19 @@ Windows 使用原生 `.exe` 代理，主驱动保持 `sco.exe`。LLVM／LLDB 的
 安装与组件命令：
 
 ```sh
-scoop-install toolchain install 0.0.0-dev.20261111
-scoop-install toolchain install 0.0.0-dev.20261111 --target x86_64-apple-darwin
-scoop-install default 0.0.0-dev.20261111
-scoop-install run 0.0.0-dev.20261111 scoop --version
-scoop-install toolchain list
-scoop-install toolchain remove 0.0.0-dev.20261111
-scoop-install target add x86_64-apple-darwin --toolchain 0.0.0-dev.20261111
-scoop-install target remove x86_64-apple-darwin --toolchain 0.0.0-dev.20261111
-scoop-install target list --installed
-scoop-install component add gui --target aarch64-apple-darwin
-scoop-install component add vendor
-scoop-install component list --installed
-scoop-install show
+scoopup toolchain install 0.0.0-dev.20261111
+scoopup toolchain install 0.0.0-dev.20261111 --target x86_64-apple-darwin
+scoopup default 0.0.0-dev.20261111
+scoopup run 0.0.0-dev.20261111 scoop --version
+scoopup toolchain list
+scoopup toolchain remove 0.0.0-dev.20261111
+scoopup target add x86_64-apple-darwin --toolchain 0.0.0-dev.20261111
+scoopup target remove x86_64-apple-darwin --toolchain 0.0.0-dev.20261111
+scoopup target list --installed
+scoopup component add gui --target aarch64-apple-darwin
+scoopup component add vendor
+scoopup component list --installed
+scoopup show
 ```
 
 目标相关示例适用于 macOS 宿主。`gui` 的增删明确绑定 target；全局 sources／vendor 属于所选工具链。删除当前默认版本或删除其他已装组件必需的组件时，给出明确错误及需要先完成的选择操作，不留下无法解析的默认配置。
@@ -186,7 +192,7 @@ VS Code 从 `SCOOP_HOME/bin` 或默认安装目录查找代理，并以各工作
 
 | 仓库 | 所属工作 |
 | --- | --- |
-| `scoop-install` 独立仓库 | 安装器、版本状态、组件操作、命令代理及自身发行 |
+| `scoopup` 独立仓库 | 安装器、版本状态、组件操作、命令代理及自身发行 |
 | Scoop 编译器仓库 | sources／vendor 拆分、外部依赖下载目录、组件与 manifest 生产、缓存配置和编辑器接入 |
 | 官网仓库 | bootstrap、版本入口与使用文档 |
 
@@ -202,7 +208,7 @@ VS Code 从 `SCOOP_HOME/bin` 或默认安装目录查找代理，并以各工作
 
 ## 9. 依据
 
-- [Scoop 发行调查](https://github.com/scoop-lang/scoop/blob/codex/scoop-install/docs/distribution/INSTALLER-RESEARCH.md)：2026-11-10 的真实包结构和体积。
-- [Scoop 打包设计](https://github.com/scoop-lang/scoop/blob/codex/scoop-install/docs/distribution/PACKAGING-DESIGN.md)：源码组件与 `--download-dir`。
-- [Scoop 实现规范](https://github.com/scoop-lang/scoop/blob/codex/scoop-install/docs/specs/SCOOP-IMPL-SPEC.md)：发行、工具路径、缓存和 LSP 合同。
+- [Scoop 发行调查](https://github.com/scoop-lang/scoop/blob/main/docs/distribution/INSTALLER-RESEARCH.md)：2026-11-10 的真实包结构和体积。
+- [Scoop 打包设计](https://github.com/scoop-lang/scoop/blob/main/docs/distribution/PACKAGING-DESIGN.md)：源码组件与 `--download-dir`。
+- [Scoop 实现规范](https://github.com/scoop-lang/scoop/blob/main/docs/specs/SCOOP-IMPL-SPEC.md)：发行、工具路径、缓存和 LSP 合同。
 - rustup 官方文档：[Toolchains](https://rust-lang.github.io/rustup/concepts/toolchains.html)、[Components](https://rust-lang.github.io/rustup/concepts/components.html)、[Overrides](https://rust-lang.github.io/rustup/overrides.html)。

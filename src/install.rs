@@ -471,7 +471,7 @@ impl Store {
     fn try_docs(&self, state: &State, targets: &[String]) {
         if let Err(error) = self.docs(state, targets) {
             eprintln!(
-                "Toolchain installed; API documentation failed: {error:#}\nRetry: scoop-install docs --toolchain {}",
+                "Toolchain installed; API documentation failed: {error:#}\nRetry: scoopup docs --toolchain {}",
                 state.manifest.version
             );
         }
