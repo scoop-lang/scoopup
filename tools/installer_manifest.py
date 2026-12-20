@@ -3,13 +3,14 @@
 import argparse
 import hashlib
 import json
+import shutil
 from pathlib import Path
 
 INSTALLERS = {
-    "aarch64-apple-darwin": "scoop-install-aarch64-apple-darwin",
-    "x86_64-unknown-linux-gnu": "scoop-install-x86_64-unknown-linux-gnu",
-    "aarch64-unknown-linux-gnu": "scoop-install-aarch64-unknown-linux-gnu",
-    "x86_64-pc-windows-gnullvm": "scoop-install-x86_64-pc-windows-gnullvm.exe",
+    "aarch64-apple-darwin": "scoopup-aarch64-apple-darwin",
+    "x86_64-unknown-linux-gnu": "scoopup-x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu": "scoopup-aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-gnullvm": "scoopup-x86_64-pc-windows-gnullvm.exe",
 }
 
 
@@ -22,11 +23,16 @@ def generate(version, directory):
             raise ValueError(f"Installer is empty: {binary}")
         with binary.open("rb") as source:
             sha256 = hashlib.file_digest(source, "sha256").hexdigest()
+        # scoop-install 0.5–0.6 validate the exact legacy path. Both
+        # downloads must match the same size and SHA-256.
+        legacy = name.replace("scoopup-", "scoop-install-", 1)
+        shutil.copyfile(binary, directory / legacy)
         lines.extend(
             [
                 "",
                 f"[installers.{json.dumps(host)}]",
-                f"path = {json.dumps(f'{version}/{name}')}",
+                f"path = {json.dumps(f'{version}/{legacy}')}",
+                f"scoopup_path = {json.dumps(f'{version}/{name}')}",
                 f"size = {size}",
                 f"sha256 = {json.dumps(sha256)}",
             ]

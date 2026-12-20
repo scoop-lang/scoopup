@@ -75,9 +75,10 @@ impl Store {
                 selection
             } else {
                 Selection {
-                    version: self.settings()?.default.context(
-                        "No default toolchain; run scoop-install toolchain install latest",
-                    )?,
+                    version: self
+                        .settings()?
+                        .default
+                        .context("No default toolchain; run scoopup toolchain install latest")?,
                     reason: "default".into(),
                 }
             }
@@ -88,7 +89,7 @@ impl Store {
             let resource = state.manifest.target(&self.host, &target)?;
             ensure!(
                 state.components.contains(&resource.base),
-                "Project requires target {target}; run scoop-install target add {target} --toolchain {}",
+                "Project requires target {target}; run scoopup target add {target} --toolchain {}",
                 selection.version
             );
         }
@@ -97,23 +98,7 @@ impl Store {
 
     pub fn proxies(&self, root: &Path) -> Result<()> {
         let bin = self.home.join("bin");
-        fs::create_dir_all(&bin)?;
-        let executable = std::env::current_exe()?;
-        let manager_name = MANAGER;
-        let manager = bin.join(manager_name);
-        let fresh = !manager.is_file();
-        if fresh {
-            let temporary = tempfile::tempdir_in(self.home.join("tmp"))?;
-            fs::copy(executable, temporary.path().join(manager_name))?;
-            fs::rename(temporary.path().join(manager_name), &manager)?;
-        }
-        let notices = self
-            .home
-            .join("share/licenses/scoop-install/THIRD-PARTY.txt");
-        if !notices.is_file() {
-            fs::create_dir_all(notices.parent().context("License directory is missing")?)?;
-            fs::write(notices, include_str!("../licenses/THIRD-PARTY.txt"))?;
-        }
+        let fresh = self.sync_manager(None)?;
         for entry in fs::read_dir(root.join("bin"))? {
             let entry = entry?;
             let name = entry.file_name();
@@ -127,10 +112,10 @@ impl Store {
             let temporary = tempfile::tempdir_in(self.home.join("tmp"))?;
             let proxy = temporary.path().join(&name);
             #[cfg(unix)]
-            std::os::unix::fs::symlink(manager_name, &proxy)?;
+            std::os::unix::fs::symlink(MANAGER, &proxy)?;
             #[cfg(windows)]
-            if fs::hard_link(&manager, &proxy).is_err() {
-                fs::copy(&manager, &proxy)?;
+            if fs::hard_link(bin.join(MANAGER), &proxy).is_err() {
+                fs::copy(bin.join(MANAGER), &proxy)?;
             }
             // The first managed install replaces the former flat public launchers.
             if destination.exists() {

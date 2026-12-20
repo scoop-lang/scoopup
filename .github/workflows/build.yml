@@ -87,21 +87,29 @@ jobs:
           python -m pip install ruff==0.16.10
           ruff format --check tests tools
           ruff check tests tools
-      - name: Test real component downloads and command proxies
+      - name: Check out the last scoop-install release for upgrade tests
+        uses: actions/checkout@v7
+        with:
+          ref: e38f809c84ecde443d93f9b0837c724be8116dcb # v0.6.1
+          path: tmp/legacy
+          persist-credentials: false
+      - name: Test real component downloads, command proxies and upgrades
         env:
-          SCOOP_INSTALL_BINARY: ${{ github.workspace }}/target/${{ matrix.host }}/debug/scoop-install${{ matrix.suffix }}
+          SCOOPUP_BINARY: ${{ github.workspace }}/target/${{ matrix.host }}/debug/scoopup${{ matrix.suffix }}
+          LEGACY_INSTALLER_BINARY: ${{ github.workspace }}/target/${{ matrix.host }}/debug/scoop-install${{ matrix.suffix }}
         run: |
+          cargo build --locked --manifest-path tmp/legacy/Cargo.toml --target-dir target --target "${{ matrix.host }}"
           cargo build --locked --target "${{ matrix.host }}"
           python -m unittest discover -s tests
       - name: Build standalone installer
         run: |
           cargo build --locked --release --target "${{ matrix.host }}"
           mkdir -p dist
-          cp "target/${{ matrix.host }}/release/scoop-install${{ matrix.suffix }}" "dist/scoop-install-${{ matrix.host }}${{ matrix.suffix }}"
-          "dist/scoop-install-${{ matrix.host }}${{ matrix.suffix }}" --version
+          cp "target/${{ matrix.host }}/release/scoopup${{ matrix.suffix }}" "dist/scoopup-${{ matrix.host }}${{ matrix.suffix }}"
+          "dist/scoopup-${{ matrix.host }}${{ matrix.suffix }}" --version
       - uses: actions/upload-artifact@v7
         with:
-          name: scoop-install-${{ matrix.host }}
+          name: scoopup-${{ matrix.host }}
           path: dist/*
           compression-level: 0
           if-no-files-found: error

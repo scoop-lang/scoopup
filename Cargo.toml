@@ -1,10 +1,10 @@
 [package]
-name = "scoop-install"
-version = "0.6.1"
+name = "scoopup"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.89"
 description = "Scoop toolchain and target installer"
-repository = "https://github.com/scoop-lang/scoop-install"
+repository = "https://github.com/scoop-lang/scoopup"
 
 [dependencies]
 anyhow = "1.0.104"

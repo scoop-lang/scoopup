@@ -21,6 +21,8 @@ ROOT = Path(__file__).resolve().parents[1]
 WINDOWS = os.name == "nt"
 EXE = ".exe" if WINDOWS else ""
 DRIVER = "sco.exe" if WINDOWS else "scoop"
+RENAME_NOTICE = "scoop-install has been renamed to scoopup"
+LEGACY_BINARY = os.environ.get("LEGACY_INSTALLER_BINARY")
 HOST = (
     "x86_64-pc-windows-gnullvm"
     if WINDOWS
@@ -53,7 +55,7 @@ class InstallerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.binary = Path(
-            os.environ.get("SCOOP_INSTALL_BINARY", ROOT / "target/debug" / ("scoop-install" + EXE))
+            os.environ.get("SCOOPUP_BINARY", ROOT / "target/debug" / ("scoopup" + EXE))
         ).resolve()
         cls.support = tempfile.TemporaryDirectory(prefix="cli-support-", dir=ROOT / "tmp")
         cls.tool = Path(cls.support.name) / ("tool" + EXE)
@@ -69,7 +71,7 @@ class InstallerTests(unittest.TestCase):
             ],
             check=True,
         )
-        cls.upgraded_binary = Path(cls.support.name) / ("scoop-install-new" + EXE)
+        cls.upgraded_binary = Path(cls.support.name) / ("scoopup-new" + EXE)
         # Ask Cargo which artifacts belong to this build; old compiler outputs
         # may coexist in deps/ and must not be selected by filename or timestamp.
         build_args = ["cargo", "build", "--locked", "--message-format=json"]
@@ -101,7 +103,7 @@ class InstallerTests(unittest.TestCase):
         ]
         for path in sorted(library_paths):
             compile_args.extend(["-L", path])
-        for name in ("scoop_install", "anyhow", "clap"):
+        for name in ("scoopup", "anyhow", "clap"):
             compile_args.extend(["--extern", f"{name}={artifacts[name]}"])
         linker = os.environ.get(f"CARGO_TARGET_{HOST.upper().replace('-', '_')}_LINKER")
         if linker:
@@ -167,7 +169,7 @@ class InstallerTests(unittest.TestCase):
         self.environment.pop("SCOOP_TOOLCHAIN", None)
         self.environment.pop("SCOOP_INSTALL_HOST", None)
         self.environment.pop("SCOOP_INSTALL_SELF_UPDATE_EXE", None)
-        self.environment.pop("SCOOP_INSTALL_TEST_EXIT", None)
+        self.environment.pop("SCOOPUP_TEST_EXIT", None)
         self.release("1.0.0")
         self.release("2.0.0")
 
@@ -349,22 +351,22 @@ class InstallerTests(unittest.TestCase):
         if content is None:
             content = self.upgraded_binary.read_bytes()
         for host in INSTALLER_HOSTS:
-            name = f"scoop-install-{host}" + (".exe" if "windows" in host else "")
+            name = f"scoopup-{host}" + (".exe" if "windows" in host else "")
             (directory / name).write_bytes(content)
         subprocess.run(
             [sys.executable, str(ROOT / "tools/installer_manifest.py"), version, str(directory)],
             check=True,
         )
         (directory / "latest.toml").replace(directory.parent / "latest.toml")
-        return directory / (f"scoop-install-{HOST}" + EXE)
+        return directory / (f"scoopup-{HOST}" + EXE)
 
     def use_managed_installer(self):
-        self.binary = self.home / "bin" / ("scoop-install" + EXE)
+        self.binary = self.home / "bin" / ("scoopup" + EXE)
 
     def use_standalone_installer(self):
         directory = self.root / "standalone 中文 installer"
         directory.mkdir()
-        binary = directory / ("scoop-install" + EXE)
+        binary = directory / ("scoopup" + EXE)
         shutil.copy2(self.binary, binary)
         self.binary = binary
 
@@ -589,6 +591,68 @@ class InstallerTests(unittest.TestCase):
             {"toolchain-" + HOST, "tooling", "target-" + ALTERNATE},
         )
 
+    @unittest.skipUnless(LEGACY_BINARY and HOST in INSTALLER_HOSTS, "needs scoop-install 0.6.1")
+    def test_legacy_update_installs_scoopup_and_announces_only_the_transition(self):
+        current = self.binary
+        version = self.cli("--version").stdout.split()[-1]
+        self.binary = Path(LEGACY_BINARY).resolve()
+        self.install("1.0.0", "--target", ALTERNATE, "--component", "gui")
+        self.binary = self.home / "bin" / ("scoop-install" + EXE)
+        custom = self.home / "bin" / ("scoop-user-command" + EXE)
+        custom.write_bytes(b"user command")
+        if not WINDOWS:
+            command = self.home / "commands/scoop-install"
+            command.parent.mkdir(exist_ok=True)
+            command.symlink_to("../bin/scoop-install")
+        self.installer_release(version, current.read_bytes())
+        self.requests.clear()
+        result = self.cli("update", "--skip-docs")
+        self.assertEqual(result.stderr.count(RENAME_NOTICE), 1, result.stderr)
+        self.assertEqual(self.requests.count("/installers/latest.toml"), 1)
+        self.assertIn(f"/installers/{version}/scoop-install-{HOST}{EXE}", self.requests)
+        self.assertEqual(self.default(), "2.0.0")
+        self.assertIn("gui-" + ALTERNATE, self.state("2.0.0")["components"])
+        self.assertEqual(self.proxy("--version").stdout.strip(), "2.0.0")
+        self.assertEqual(self.proxy("+1.0.0", "--version").stdout.strip(), "1.0.0")
+        self.assertEqual(custom.read_bytes(), b"user command")
+        self.assertNotIn(RENAME_NOTICE, self.cli("show").stderr)
+        if not WINDOWS:
+            self.assertFalse(command.is_symlink())
+            self.assertEqual(os.readlink(self.home / "bin" / DRIVER), "scoopup")
+        self.use_managed_installer()
+        self.assertEqual(self.cli("--version").stdout.strip(), f"scoopup {version}")
+        self.installer_release()
+        self.requests.clear()
+        result = self.cli("update", "--skip-docs")
+        self.assertNotIn(RENAME_NOTICE, result.stderr)
+        self.assertIn(f"/installers/99.0.0/scoopup-{HOST}{EXE}", self.requests)
+        self.assertEqual(self.cli("--version").stdout.strip(), "scoopup 99.0.0")
+        self.assertEqual(
+            (self.home / "bin" / ("scoop-install" + EXE)).read_bytes(),
+            self.upgraded_binary.read_bytes(),
+        )
+
+    def test_bootstrap_migrates_existing_install_once_and_preserves_user_command(self):
+        result = self.install()
+        self.assertNotIn(RENAME_NOTICE, result.stderr)
+        manager = self.home / "bin" / ("scoopup" + EXE)
+        legacy = self.home / "bin" / ("scoop-install" + EXE)
+        self.assertFalse(legacy.exists())
+        manager.rename(legacy)
+        if not WINDOWS:
+            driver = self.home / "bin" / DRIVER
+            driver.unlink()
+            driver.symlink_to(legacy.name)
+        command = self.home / "commands/scoop-install"
+        command.parent.mkdir(exist_ok=True)
+        command.write_text("user command")
+        result = self.install()
+        self.assertEqual(result.stderr.count(RENAME_NOTICE), 1)
+        self.assertEqual(manager.read_bytes(), self.binary.read_bytes())
+        self.assertEqual(command.read_text(), "user command")
+        self.assertEqual(self.proxy("--version").stdout.strip(), "1.0.0")
+        self.assertNotIn(RENAME_NOTICE, self.install().stderr)
+
     @unittest.skipUnless(HOST in INSTALLER_HOSTS, "no installer release for this host")
     def test_self_update_restarts_new_manager_and_preserves_toolchain_selection(self):
         self.install("1.0.0", "--target", ALTERNATE, "--component", "gui,vendor")
@@ -598,13 +662,14 @@ class InstallerTests(unittest.TestCase):
         self.use_managed_installer()
         self.requests.clear()
         result = self.cli("update", "--skip-docs")
-        installer_path = f"/installers/99.0.0/scoop-install-{HOST}{EXE}"
+        installer_path = f"/installers/99.0.0/scoopup-{HOST}{EXE}"
+        self.assertNotIn(RENAME_NOTICE, result.stderr)
         self.assertEqual(self.requests[:2], ["/installers/latest.toml", installer_path])
         self.assertEqual(self.requests.count("/installers/latest.toml"), 1)
         self.assertEqual(self.requests.count(installer_path), 1)
-        self.assertIn("Running upgraded scoop-install test fixture", result.stderr)
+        self.assertIn("Running upgraded scoopup test fixture", result.stderr)
         self.assertIn("continuing toolchain update", result.stderr)
-        self.assertEqual(self.cli("--version").stdout.strip(), "scoop-install 99.0.0")
+        self.assertEqual(self.cli("--version").stdout.strip(), "scoopup 99.0.0")
         self.assertEqual(self.binary.read_bytes(), self.upgraded_binary.read_bytes())
         self.assertEqual(custom.read_bytes(), b"user-owned executable")
         self.assertEqual(self.default(), "2.0.0")
@@ -617,7 +682,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(
             (self.home / "bin" / DRIVER).read_bytes(), self.upgraded_binary.read_bytes()
         )
-        notices = self.home / "share/licenses/scoop-install/THIRD-PARTY.txt"
+        notices = self.home / "share/licenses/scoopup/THIRD-PARTY.txt"
         self.assertEqual(notices.read_bytes(), (ROOT / "licenses/THIRD-PARTY.txt").read_bytes())
         if not WINDOWS:
             self.assertEqual(list((self.home / "tmp").iterdir()), [])
@@ -646,11 +711,11 @@ class InstallerTests(unittest.TestCase):
             environment=environment,
             cwd=self.site,
         )
-        self.assertIn("Running upgraded scoop-install test fixture", result.stderr)
+        self.assertIn("Running upgraded scoopup test fixture", result.stderr)
         self.assertEqual(self.default(), "2.0.0")
         self.assertEqual(self.binary.read_bytes(), self.upgraded_binary.read_bytes())
         self.assertEqual(
-            (self.home / "bin" / ("scoop-install" + EXE)).read_bytes(),
+            (self.home / "bin" / ("scoopup" + EXE)).read_bytes(),
             self.upgraded_binary.read_bytes(),
         )
         self.assertEqual(len(self.requests), 2)
@@ -666,7 +731,7 @@ class InstallerTests(unittest.TestCase):
         self.requests.clear()
         result = self.cli("update", "--skip-docs", success=False)
         self.assertEqual(result.returncode, 1)
-        self.assertIn("Running upgraded scoop-install test fixture", result.stderr)
+        self.assertIn("Running upgraded scoopup test fixture", result.stderr)
         self.assertEqual(self.binary.read_bytes(), self.upgraded_binary.read_bytes())
         self.assertEqual(self.default(), "1.0.0")
         self.assertFalse(self.installed("2.0.0").exists())
@@ -681,7 +746,7 @@ class InstallerTests(unittest.TestCase):
             "update",
             "--skip-docs",
             success=False,
-            environment={**self.environment, "SCOOP_INSTALL_TEST_EXIT": "37"},
+            environment={**self.environment, "SCOOPUP_TEST_EXIT": "37"},
         )
         self.assertEqual(result.returncode, 37)
         self.assertEqual(self.default(), "1.0.0")
@@ -693,7 +758,7 @@ class InstallerTests(unittest.TestCase):
         self.use_standalone_installer()
         result = self.cli("update", success=False)
         self.assertIn("No default toolchain to update", result.stderr)
-        self.assertIn("Running upgraded scoop-install test fixture", result.stderr)
+        self.assertIn("Running upgraded scoopup test fixture", result.stderr)
         self.assertEqual(self.binary.read_bytes(), self.upgraded_binary.read_bytes())
         self.assertFalse((self.home / "settings.toml").exists())
 
@@ -724,7 +789,7 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("failed after 4 attempts", result.stderr)
         self.assertIn("Incomplete archive", result.stderr)
         self.assertEqual(result.stderr.count("retrying in"), 3)
-        self.assertEqual(self.requests.count(f"/installers/99.0.0/scoop-install-{HOST}{EXE}"), 4)
+        self.assertEqual(self.requests.count(f"/installers/99.0.0/scoopup-{HOST}{EXE}"), 4)
         self.assert_installer_unchanged(original)
 
     @unittest.skipUnless(HOST in INSTALLER_HOSTS, "no installer release for this host")
@@ -733,7 +798,7 @@ class InstallerTests(unittest.TestCase):
         binary = self.installer_release()
         content = binary.read_bytes()
         self.responses["/installers/latest.toml"] = [(503, b"busy", None)]
-        path = f"/installers/99.0.0/scoop-install-{HOST}{EXE}"
+        path = f"/installers/99.0.0/scoopup-{HOST}{EXE}"
         self.responses[path] = [
             (429, b"limited", None),
             (200, content[: len(content) // 2], len(content)),
@@ -782,7 +847,7 @@ class InstallerTests(unittest.TestCase):
         self.cli("--host", ALTERNATE, "update", "--skip-docs", success=False)
         self.assertEqual(
             self.requests[:2],
-            ["/installers/latest.toml", f"/installers/99.0.0/scoop-install-{HOST}{EXE}"],
+            ["/installers/latest.toml", f"/installers/99.0.0/scoopup-{HOST}{EXE}"],
         )
         self.assertEqual(self.binary.read_bytes(), self.upgraded_binary.read_bytes())
         self.assertEqual(self.default(), "1.0.0")
@@ -801,12 +866,12 @@ class InstallerTests(unittest.TestCase):
     def test_update_can_explicitly_skip_self_update(self):
         self.install()
         self.installer_release()
-        original = (self.home / "bin" / ("scoop-install" + EXE)).read_bytes()
+        original = (self.home / "bin" / ("scoopup" + EXE)).read_bytes()
         self.requests.clear()
         self.cli("update", "--no-self-update", "--skip-docs")
         self.assertFalse(any(path.startswith("/installers/") for path in self.requests))
         self.assertEqual(self.default(), "2.0.0")
-        self.assertEqual((self.home / "bin" / ("scoop-install" + EXE)).read_bytes(), original)
+        self.assertEqual((self.home / "bin" / ("scoopup" + EXE)).read_bytes(), original)
 
     def test_update_does_not_download_equal_or_older_installers(self):
         self.install()
@@ -827,7 +892,7 @@ class InstallerTests(unittest.TestCase):
         self.install()
         self.requests.clear()
         result = self.cli("update", "--skip-docs")
-        self.assertIn("Could not check for scoop-install updates", result.stderr)
+        self.assertIn("Could not check for scoopup updates", result.stderr)
         self.assertIn("404", result.stderr)
         self.assertEqual(self.default(), "2.0.0")
         directory = self.site / "installers"
@@ -841,7 +906,7 @@ class InstallerTests(unittest.TestCase):
                 (directory / "latest.toml").write_text(text)
                 self.cli("default", "1.0.0")
                 result = self.cli("update", "--skip-docs")
-                self.assertIn("Could not check for scoop-install updates", result.stderr)
+                self.assertIn("Could not check for scoopup updates", result.stderr)
                 self.assertEqual(self.default(), "2.0.0")
 
     def test_update_continues_when_no_installer_is_published_for_native_host(self):
@@ -851,7 +916,7 @@ class InstallerTests(unittest.TestCase):
         (directory / "latest.toml").write_text('schema = 1\nversion = "99.0.0"\n[installers]\n')
         self.requests.clear()
         result = self.cli("update", "--skip-docs")
-        self.assertIn("No scoop-install 99.0.0 binary is published", result.stderr)
+        self.assertIn("No scoopup 99.0.0 binary is published", result.stderr)
         self.assertEqual(self.requests[0], "/installers/latest.toml")
         self.assertEqual(self.default(), "2.0.0")
 
@@ -865,7 +930,7 @@ class InstallerTests(unittest.TestCase):
         text = index.read_text()
         archive = tomllib.loads(text)["installers"][HOST]
         changes = (
-            (f'path = "{archive["path"]}"', 'path = "../../scoop-install"'),
+            (f'scoopup_path = "{archive["scoopup_path"]}"', 'scoopup_path = "../../scoopup"'),
             (f'sha256 = "{archive["sha256"]}"', 'sha256 = "invalid"'),
             (f"size = {archive['size']}", "size = 0"),
         )
@@ -975,7 +1040,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "1.0.0")
         result = subprocess.run(
-            [str(self.home / "bin" / ("scoop-install" + EXE)), "show"],
+            [str(self.home / "bin" / ("scoopup" + EXE)), "show"],
             env=environment,
             cwd=self.root,
             capture_output=True,
