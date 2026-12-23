@@ -24,7 +24,7 @@ fn execute() -> Result<i32> {
     if matches!(name, "scoop" | "sco" | "scoopc")
         || (name.starts_with("scoop-") && !name.starts_with("scoop-install"))
     {
-        let store = Store::new(
+        let store = Store::local(
             home()?,
             std::env::var("SCOOP_INSTALL_HOST")
                 .map(Ok)
@@ -33,6 +33,11 @@ fn execute() -> Result<i32> {
                 .unwrap_or_else(|_| "https://release.scoop-lang.org".into()),
         )?;
         let mut args: Vec<_> = args.collect();
+        if args.first().is_some_and(|arg| arg == "--_complete")
+            && args.get(1).is_some_and(|arg| arg == "v1")
+        {
+            return scoopup::completion::proxy_query(&store, name, args);
+        }
         let version = args
             .first()
             .and_then(|arg| arg.to_str())
@@ -43,6 +48,12 @@ fn execute() -> Result<i32> {
         }
         let selected = store.select(version.as_deref(), &std::env::current_dir()?)?;
         return store.run(&selected.version, name, &args);
+    }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--_complete")
+    {
+        return Ok(scoopup::completion::query(std::env::args_os().skip(2)));
     }
     Cli::parse().execute()
 }

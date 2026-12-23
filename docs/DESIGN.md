@@ -12,6 +12,12 @@ schema 3 用所有宿主和目标引用的归档划分平台资源。其余归�
 
 安装时只下载明确选择的可选归档。升级时按名称保留两版都有的选择，跳过已取消的组件，新出现的组件也需显式选择。旧版本的安装目录与选择保留。既有 schema 3 的 `tooling` 声明是普通的命名归档，旧安装状态按已安装归档恢复选择。schema 1／2 的已选目标转换为完整目标包，旧版随附的 tools 仅在新版仍提供对应的 tooling 时迁移。
 
+## Shell 补全
+
+`scoopup completion <bash|zsh|fish|powershell>` 输出管理器自己的注册脚本。各 Shell 使用与 Scoop 驱动一致的 `--_complete v1 p前缀 s后缀 [w完整参数 ...]` 接口。查询从命令声明和本地安装状态生成候选，不下载发行清单，不创建管理目录，也不触发安装、更新或文档生成。代理为首个参数 `+<version>` 补全已安装的版本。若已指定版本，代理按正常版本选择规则移除查询中的版本参数，再将剩余参数交给对应的工具链。
+
+`toolchain install` 和 `update` 成功后根据 Shell 生成独立脚本，启动文件只加载该脚本。管理器可以独立补全。配套驱动支持 v1 查询时，用驱动自己的 `completion` 命令为 Scoop 系列工具生成注册脚本。Shell 启动时无需运行安装器或探测工具链。配置失败保留已成功安装的工具链，提示用户手动加载。可以用 `--no-modify-shell` 或官网引导脚本已有的 `SCOOP_NO_MODIFY_PATH=1` 跳过。
+
 ## 安装器自身升级
 
 `update` 在原有工具链升级之前检查同一发行服务器的 `installers/latest.toml`。安装器索引使用 schema 1，包含独立的 `version` 和以运行平台 triple 为键的 `installers` 表；每项包含 `scoopup_path`、`path`、`size`、`sha256`。新客户端读取 `scoopup_path`，省略时读取 `path`，只接受 `<version>/scoopup-<host>`，Windows 增加 `.exe`。安装器不使用工具链的 latest 版本来推断自身版本，也不通过列举 R2 bucket 对象寻找版本。

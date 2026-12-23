@@ -1,8 +1,10 @@
 pub mod cli;
+pub mod completion;
 pub mod distribution;
 pub mod install;
 pub mod model;
 mod progress;
 pub mod selection;
 mod self_update;
+mod shell;
 pub mod store;

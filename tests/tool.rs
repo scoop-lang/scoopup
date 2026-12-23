@@ -8,6 +8,13 @@ fn main() {
         std::fs::read_to_string(exe.parent().unwrap().parent().unwrap().join("VERSION")).unwrap();
     match args.get(1).map(String::as_str) {
         Some("--version") => print!("{version}"),
+        Some("--_complete") if version.trim() == "2.0.0" => {
+            println!("v1\ncompletion\tPrint registrations");
+        }
+        Some("completion") if version.trim() == "2.0.0" => {
+            println!("# toolchain registration {}", args[2]);
+        }
+        Some("completion") => println!("# legacy tool must not be sourced"),
         Some("exit") => std::process::exit(37),
         Some("stdin") => {
             let mut text = String::new();

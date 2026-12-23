@@ -86,15 +86,21 @@ pub fn write_toml(path: &Path, value: &impl Serialize) -> Result<()> {
 
 impl Store {
     pub fn new(home: PathBuf, host: String, server: String) -> Result<Self> {
+        let store = Self::local(home, host, server)?;
+        for directory in ["toolchains", "downloads", "tmp", "locks"] {
+            fs::create_dir_all(store.home.join(directory))?;
+        }
+        Ok(store)
+    }
+
+    /// Completion may read installed state, but must not initialize a new home.
+    pub fn local(home: PathBuf, host: String, server: String) -> Result<Self> {
         valid_name(&host)?;
         let home = if home.is_absolute() {
             home
         } else {
             std::env::current_dir()?.join(home)
         };
-        for directory in ["toolchains", "downloads", "tmp", "locks"] {
-            fs::create_dir_all(home.join(directory))?;
-        }
         Ok(Self { home, host, server })
     }
 

@@ -57,6 +57,25 @@ HTTP(S) 索引、安装器二进制和组件归档下载遇到网络错误、超
 
 `--home`／`SCOOP_HOME` 选择管理目录；`--dist-server`／`SCOOP_DIST_SERVER` 选择镜像（默认 `https://release.scoop-lang.org`）。`toolchain install <version> --manifest <path-or-url>` 消费本地或 HTTP(S) 索引，便于发行验收。独立安装的版本存放在 `toolchains/<version>-<host>`；已有的 `packages/`、`commands/` 和其他用户文件保留。
 
+## Shell 补全（开发版）
+
+`scoopup toolchain install` 和 `scoopup update` 成功后会配置补全。将管理目录的 `bin` 加入 PATH 后，打开一个新终端，输入 `scoopup toolchain ins` 并按 Tab 即可试用。补全会读取本机已安装的版本、目标平台和组件，无需联网。
+
+在 macOS 和 Linux 上，安装器根据 `$SHELL` 选择启动文件。Windows 默认配置 PowerShell。也可以用 `scoopup toolchain install latest --shell zsh` 指定 Shell。未识别的 Shell 会跳过自动配置。
+
+| Shell | 自动配置的启动文件 | 仅在当前会话加载管理器补全 |
+| --- | --- | --- |
+| Bash | `~/.bashrc` 和登录配置（优先使用已有的 `~/.bash_profile` 或 `~/.bash_login`，否则使用 `~/.profile`） | `source <(scoopup completion bash)` |
+| Zsh | `${ZDOTDIR:-$HOME}/.zshrc` | 先运行 `autoload -Uz compinit && compinit`，再运行 `source <(scoopup completion zsh)` |
+| Fish | `${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish` | `scoopup completion fish \| source` |
+| PowerShell | Unix 使用 `${XDG_CONFIG_HOME:-$HOME/.config}/powershell/profile.ps1`。Windows 使用用户目录下的 `Documents/PowerShell/profile.ps1` 和 `Documents/WindowsPowerShell/profile.ps1` | `scoopup completion powershell \| Out-String \| Invoke-Expression` |
+
+每个启动文件只追加一行，加载管理目录下 `share/scoopup/completions/` 中的对应脚本。重新安装或升级时会刷新脚本。若工具链支持 `scoop completion`（Windows 为 `sco completion`），脚本会一并启用 Scoop 系列命令的补全。旧版工具链如 0.1.8 仍可使用 `scoopup` 自身的补全。配置失败会显示手动加载提示，已安装的工具链仍然可用。
+
+如需保留原有配置，在安装或升级命令后加 `--no-modify-shell`，或提前设置 `SCOOP_NO_MODIFY_PATH=1`。若要停用已配置的补全，从上表对应文件中删除加载 `share/scoopup/completions/` 的行，并在后续安装或升级时跳过配置。
+
+## 本地构建与测试
+
 构建需要 Rust 1.89+ 和 C 编译器，XZ 静态链接。CLI 测试需要 Python 3.11+；测试使用本地 HTTP 服务与真实子进程，不请求线上发行。
 
 ```sh
