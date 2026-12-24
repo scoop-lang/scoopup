@@ -159,6 +159,12 @@ class InstallerTests(unittest.TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.environment = {
             **os.environ,
+            "HOME": str(self.root / "user"),
+            "USERPROFILE": str(self.root / "user"),
+            "XDG_CONFIG_HOME": str(self.root / "user/.config"),
+            "ZDOTDIR": str(self.root / "user"),
+            "SHELL": "/bin/bash",
+            "SCOOP_NO_MODIFY_PATH": "1",
             "SCOOP_HOME": str(self.home),
             "SCOOP_DIST_SERVER": f"http://127.0.0.1:{server.server_port}",
         }
@@ -427,6 +433,216 @@ class InstallerTests(unittest.TestCase):
                 *(f"{key} = {json.dumps(value)}" for key, value in archive.items()),
             ]
         (self.site / "versions" / f"{version}.toml").write_text("\n".join(lines) + "\n")
+
+    def query(self, *words, prefix="", suffix="", environment=None):
+        result = self.cli(
+            "--_complete",
+            "v1",
+            "p" + prefix,
+            "s" + suffix,
+            *("w" + word for word in words),
+            environment=environment,
+        )
+        self.assertEqual(result.stderr, "")
+        header, *items = result.stdout.splitlines()
+        self.assertEqual(header, "v1")
+        values = [item.split("\t")[0] for item in items]
+        self.assertEqual(len(set(values)), len(values))
+        return values
+
+    def test_completion_is_available_before_install(self):
+        for shell in ("bash", "zsh", "fish", "powershell"):
+            script = self.cli("completion", shell).stdout
+            self.assertIn("scoopup", script)
+            self.assertIn("--_complete v1", script)
+        self.assertEqual(self.query(prefix="too", suffix="ain"), ["toolchain"])
+        self.assertEqual(self.query("component", prefix="re"), ["remove"])
+        self.assertEqual(self.query("toolchain", "install", prefix="la"), ["latest"])
+        self.assertEqual(self.query("completion", prefix="po"), ["powershell"])
+        self.assertEqual(self.query("update", prefix="--no-sel"), ["--no-self-update"])
+        self.assertEqual(self.query("toolchain", "install", prefix="--shell=fi"), ["--shell=fish"])
+        self.assertNotIn("--skip-docs", self.query("update", "--skip-docs", prefix="--"))
+        self.assertNotIn("--no-modify-shell", self.query("update", "--shell", "bash", prefix="--"))
+        self.assertNotIn("--shell", self.query("update", "--no-modify-shell", prefix="--"))
+        self.assertEqual(self.query("run", "1.0.0", "scoop", prefix="--"), [])
+        self.assertEqual(self.query("run", "1.0.0", "scoop", "--", prefix="--"), [])
+        self.assertEqual(self.cli("--_complete", "v2", "p", "s", success=False).returncode, 2)
+        self.assertEqual(
+            self.cli("--_complete", "v1", "p", "s", "bad", success=False).returncode, 2
+        )
+        self.assertFalse(self.home.exists())
+        self.assertFalse(self.requests)
+
+    def test_completion_respects_local_selections(self):
+        self.install()
+        self.bundled_release("3.0.0", extras=["symbols", "tools"], aliases={"debug": "symbols"})
+        self.install("3.0.0", "--component", "debug")
+        self.requests.clear()
+        self.assertEqual(self.query("default", prefix="1."), ["1.0.0"])
+        self.assertEqual(self.query("toolchain", "remove", prefix="3"), ["3.0.0"])
+        self.assertEqual(
+            self.query("target", "list", prefix="--toolchain=1"), ["--toolchain=1.0.0"]
+        )
+        self.assertEqual(self.query("target", "list", "--toolchain", prefix="1"), ["1.0.0"])
+        self.assertIn("scoopc", self.query("run", "1.0.0", prefix="sco"))
+        self.assertIn(ALTERNATE, self.query("target", "add"))
+        self.assertNotIn(DEFAULT, self.query("target", "add"))
+        self.assertIn(DEFAULT, self.query("target", "remove"))
+        self.assertNotIn(ALTERNATE, self.query("target", "remove"))
+        self.assertEqual(self.query("docs", "--target", prefix=DEFAULT[:7]), [DEFAULT])
+        self.assertEqual(
+            self.query("component", "remove", "--toolchain", "3.0.0", prefix="d"), ["debug"]
+        )
+        self.assertEqual(
+            self.query("component", "add", "--toolchain", "3.0.0", prefix="t"), ["tools"]
+        )
+        self.assertEqual(
+            self.query("toolchain", "install", "3.0.0", prefix="--component=debug,t"),
+            ["--component=debug,tools"],
+        )
+        (self.root / "scoop-toolchain.toml").write_text('[toolchain]\nversion="3.0.0"\n')
+        self.assertEqual(self.query("component", "remove", prefix="d"), ["debug"])
+        self.assertEqual(self.query("--home", str(self.root / "unused"), "default", prefix="1"), [])
+        self.assertFalse((self.root / "unused").exists())
+        self.assertFalse(self.requests)
+
+    def test_completion_matches_component_targets(self):
+        self.install("1.0.0", "--component", "gui")
+        self.requests.clear()
+        self.assertEqual(
+            self.query("component", "add", "gui", "--target", prefix=ALTERNATE[:5]), [ALTERNATE]
+        )
+        self.assertEqual(
+            self.query("component", "remove", "gui", "--target", prefix=DEFAULT[:5]), [DEFAULT]
+        )
+        self.assertEqual(
+            self.query("component", "remove", "--target", DEFAULT, prefix="g"), ["gui"]
+        )
+        self.assertEqual(self.query("component", "add", "--target", DEFAULT, prefix="g"), [])
+        self.assertEqual(
+            self.query("component", "add", "vendor", "--target", prefix=DEFAULT[:5]), []
+        )
+        self.assertFalse(self.requests)
+
+    def test_completion_proxy_selects_explicit_version(self):
+        self.install()
+        self.install("2.0.0")
+        self.requests.clear()
+        self.assertEqual(self.proxy("--_complete", "v1", "p+2", "s.0").stdout, "v1\n+2.0.0\t\n")
+        result = self.proxy("--_complete", "v1", "pco", "s", "w+2.0.0")
+        self.assertEqual(result.stdout, "v1\ncompletion\tPrint registrations\n")
+        result = self.proxy("--_complete", "v1", "pbu", "s", "w+1.0.0", "wpm")
+        self.assertIn('args=["--_complete", "v1", "pbu", "s", "wpm"]', result.stdout)
+        self.assertFalse(self.requests)
+
+    def test_completion_profiles_and_update(self):
+        self.environment.pop("SCOOP_NO_MODIFY_PATH")
+        user = Path(self.environment["HOME"])
+        user.mkdir()
+        rc = user / ".bashrc"
+        rc.write_bytes(b"# keep\r\nalias example=true")
+        (user / ".bash_login").touch()
+        self.install("1.0.0", "--shell", "bash")
+        self.assertFalse((user / ".profile").exists())
+        self.assertIn("scoopup.bash", (user / ".bash_login").read_text())
+        original = rc.read_bytes()
+        self.assertTrue(original.startswith(b"# keep\r\nalias example=true\r\n"))
+        self.assertIn(b"scoopup.bash", original)
+        scripts = self.home / "share/scoopup/completions"
+        self.assertIn("--_complete v1", (scripts / "scoopup.bash").read_text())
+        self.assertNotIn("toolchain registration", (scripts / "scoopup.bash").read_text())
+        self.assertNotIn("legacy tool", (scripts / "scoopup.bash").read_text())
+        self.install("1.0.0", "--shell", "bash")
+        self.assertEqual(original, rc.read_bytes())
+        self.cli("update", "2.0.0", "--skip-docs", "--no-self-update", "--shell", "bash")
+        self.assertEqual(original, rc.read_bytes())
+        self.assertIn("toolchain registration bash", (scripts / "scoopup.bash").read_text())
+        self.environment["ZDOTDIR"] = str(user / "zsh dir")
+        self.environment["XDG_CONFIG_HOME"] = str(user / "config dir")
+        profiles = {
+            "zsh": user / "zsh dir/.zshrc",
+            "fish": user / "config dir/fish/config.fish",
+            "powershell": user
+            / (
+                "Documents/PowerShell/profile.ps1"
+                if WINDOWS
+                else "config dir/powershell/profile.ps1"
+            ),
+        }
+        for shell, profile in profiles.items():
+            with self.subTest(shell=shell):
+                self.install("2.0.0", "--shell", shell)
+                data = profile.read_bytes()
+                self.install("2.0.0", "--shell", shell)
+                self.assertEqual(profile.read_bytes(), data)
+                ext = "ps1" if shell == "powershell" else shell
+                self.assertIn(f"scoopup.{ext}", data.decode("utf-8-sig"))
+                self.assertIn(
+                    f"toolchain registration {shell}", (scripts / f"scoopup.{ext}").read_text()
+                )
+        self.assertFalse((user / ".zshrc").exists())
+
+    def test_completion_skips_disabled_and_failed_installs(self):
+        user = Path(self.environment["HOME"])
+        self.install()
+        self.environment.pop("SCOOP_NO_MODIFY_PATH")
+        if not WINDOWS:
+            self.environment["SHELL"] = "/usr/bin/unknown-shell"
+            self.install()
+            self.environment["SHELL"] = "/bin/bash"
+        self.install("1.0.0", "--no-modify-shell")
+        self.cli("update", "2.0.0", "--skip-docs", "--no-self-update", "--no-modify-shell")
+        self.cli("toolchain", "install", "absent", "--shell", "bash", success=False)
+        self.assertFalse((self.home / "share/scoopup/completions").exists())
+        self.assertFalse(user.exists())
+
+    def test_completion_setup_failure_keeps_installed_toolchain(self):
+        self.environment.pop("SCOOP_NO_MODIFY_PATH")
+        rc = Path(self.environment["HOME"]) / ".zshrc"
+        rc.mkdir(parents=True)
+        result = self.install("2.0.0", "--shell", "zsh")
+        self.assertIn("scoopup completion zsh", result.stderr)
+        self.assertTrue(rc.is_dir())
+        self.assertEqual(self.proxy("--version").stdout.strip(), "2.0.0")
+
+    @unittest.skipIf(WINDOWS or not shutil.which("bash"), "needs Bash")
+    def test_completion_sources_quoted_path_and_preserves_symlink(self):
+        self.environment.pop("SCOOP_NO_MODIFY_PATH")
+        user = Path(self.environment["HOME"])
+        user.mkdir()
+        profile = user / "profile managed elsewhere"
+        profile.write_text("# test\n")
+        rc = user / ".bashrc"
+        rc.symlink_to(profile)
+        custom = self.root / "scoop '中文' $(false)"
+        self.environment["SCOOP_HOME"] = str(custom)
+        self.install("2.0.0")
+        self.assertTrue(rc.is_symlink())
+        result = subprocess.run(
+            [
+                "bash",
+                "--noprofile",
+                "--norc",
+                "-c",
+                r"""
+                set -e
+                source "$HOME/.bashrc"
+                complete -p scoopup
+                COMP_LINE='scoopup toolchain ins'
+                COMP_POINT=${#COMP_LINE}
+                _scoopup_complete scoopup
+                printf '<%s>\n' "${COMPREPLY[@]}"
+            """,
+            ],
+            env={
+                **self.environment,
+                "PATH": str(custom / "bin") + os.pathsep + self.environment["PATH"],
+            },
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertIn("<install >", result.stdout)
 
     def test_release_without_optional_components(self):
         self.bundled_release("3.0.0", extras=["foreign-host"])
