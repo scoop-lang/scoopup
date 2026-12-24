@@ -6,14 +6,14 @@
 
 ## 下载安装器
 
-安装器 `0.7.0` 的 Linux x86_64 和 ARM64 版本在 Ubuntu 22.04（glibc 2.35）上构建和测试。安装的工具链与应用依赖各自的目标环境。下载地址如下。
+安装器 `0.8.0` 的 Linux x86_64 和 ARM64 版本在 Ubuntu 22.04（glibc 2.35）上构建和测试。安装的工具链与应用依赖各自的目标环境。下载地址如下。
 
-- [Apple Silicon macOS](https://release.scoop-lang.org/installers/0.7.0/scoopup-aarch64-apple-darwin)
-- [x86-64 GNU/Linux](https://release.scoop-lang.org/installers/0.7.0/scoopup-x86_64-unknown-linux-gnu)
-- [ARM64 GNU/Linux](https://release.scoop-lang.org/installers/0.7.0/scoopup-aarch64-unknown-linux-gnu)
-- [x64 Windows](https://release.scoop-lang.org/installers/0.7.0/scoopup-x86_64-pc-windows-gnullvm.exe)
+- [Apple Silicon macOS](https://release.scoop-lang.org/installers/0.8.0/scoopup-aarch64-apple-darwin)
+- [x86-64 GNU/Linux](https://release.scoop-lang.org/installers/0.8.0/scoopup-x86_64-unknown-linux-gnu)
+- [ARM64 GNU/Linux](https://release.scoop-lang.org/installers/0.8.0/scoopup-aarch64-unknown-linux-gnu)
+- [x64 Windows](https://release.scoop-lang.org/installers/0.8.0/scoopup-x86_64-pc-windows-gnullvm.exe)
 
-[SHA256SUMS](https://release.scoop-lang.org/installers/0.7.0/SHA256SUMS) 提供校验值。将文件命名为 `scoopup`（Windows 为 `scoopup.exe`），macOS／Linux 执行 `chmod +x scoopup`。第一次可用 `./scoopup toolchain install latest` 安装；之后将管理目录的 `bin` 加入 PATH。安装器版本与 Scoop 工具链版本独立管理。
+[SHA256SUMS](https://release.scoop-lang.org/installers/0.8.0/SHA256SUMS) 提供校验值。将文件命名为 `scoopup`（Windows 为 `scoopup.exe`），macOS／Linux 执行 `chmod +x scoopup`。第一次可用 `./scoopup toolchain install latest` 安装；之后将管理目录的 `bin` 加入 PATH。安装器版本与 Scoop 工具链版本独立管理。
 
 支持 schema 3 的安装器在 macOS 上使用以下命令。
 
@@ -57,9 +57,9 @@ HTTP(S) 索引、安装器二进制和组件归档下载遇到网络错误、超
 
 `--home`／`SCOOP_HOME` 选择管理目录；`--dist-server`／`SCOOP_DIST_SERVER` 选择镜像（默认 `https://release.scoop-lang.org`）。`toolchain install <version> --manifest <path-or-url>` 消费本地或 HTTP(S) 索引，便于发行验收。独立安装的版本存放在 `toolchains/<version>-<host>`；已有的 `packages/`、`commands/` 和其他用户文件保留。
 
-## Shell 补全（开发版）
+## Shell 补全
 
-`scoopup toolchain install` 和 `scoopup update` 成功后会配置补全。将管理目录的 `bin` 加入 PATH 后，打开一个新终端，输入 `scoopup toolchain ins` 并按 Tab 即可试用。补全会读取本机已安装的版本、目标平台和组件，无需联网。
+从 `0.8.0` 起，`scoopup toolchain install` 和 `scoopup update` 成功后会配置补全。将管理目录的 `bin` 加入 PATH 后，打开一个新终端，输入 `scoopup toolchain ins` 并按 Tab 即可试用。补全会读取本机已安装的版本、目标平台和组件，无需联网。
 
 在 macOS 和 Linux 上，安装器根据 `$SHELL` 选择启动文件。Windows 默认配置 PowerShell。也可以用 `scoopup toolchain install latest --shell zsh` 指定 Shell。未识别的 Shell 会跳过自动配置。
 
@@ -94,7 +94,7 @@ CI 还会编译 `scoop-install` 0.6.1，验证旧版自动更新到 `scoopup`，
 
 ## 安装器发布
 
-推送 `v*` tag 触发 `.github/workflows/release.yml`；tag 必须与 `Cargo.toml` 的安装器版本一致，例如 `version = "0.7.0"` 对应 `v0.7.0`。发布复用四平台 CI，完成格式检查、lint、CLI 测试和对应 Rust target 的 release 构建；Windows 使用固定版本、校验 SHA-256 的 LLVM-MinGW 构建 `x86_64-pc-windows-gnullvm`。
+推送 `v*` tag 触发 `.github/workflows/release.yml`；tag 必须与 `Cargo.toml` 的安装器版本一致，例如 `version = "0.8.0"` 对应 `v0.8.0`。发布复用四平台 CI，完成格式检查、lint、CLI 测试和对应 Rust target 的 release 构建；Windows 使用固定版本、校验 SHA-256 的 LLVM-MinGW 构建 `x86_64-pc-windows-gnullvm`。
 
 在仓库的 **Settings → Secrets and variables → Actions** 配置以下值。
 
